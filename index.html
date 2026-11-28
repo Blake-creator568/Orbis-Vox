@@ -1195,25 +1195,48 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
     // ==========================================
-  // Real-time Article View Counter Logic
+  // Debug-Enabled Article View Counter Logic
   // ==========================================
+  let latestViews = {};
 
-  // Define the function that openArticleReader calls to increment views in Firebase
   window.incrementArticleViews = (id) => {
-    if (!isDeveloper) {
-      update(ref(db), {
-        [`article_views/${id}`]: increment(1)
-      });
+    console.log("🔍 incrementArticleViews triggered for ID:", id);
+    
+    // Check developer status
+    const isDev = localStorage.getItem("isDeveloper") === "true";
+    console.log("🛠 Is Developer status:", isDev);
+
+    if (isDev) {
+      console.warn("⚠️ Write skipped because this laptop is in Developer mode.");
+      return;
     }
+
+    // Attempt writing to Firebase and log the result
+    update(ref(db), {
+      [`article_views/${id}`]: increment(1)
+    })
+    .then(() => {
+      console.log(`✅ Firebase write successful for article ${id}!`);
+    })
+    .catch((error) => {
+      console.error("❌ Firebase write FAILED. Error details:", error);
+    });
   };
 
-  // Real-time View Sync: Update all visible counters whenever view counts change
-  onValue(ref(db, "article_views"), (snapshot) => {
-    const views = snapshot.val() || {};
+  // Expose a sync function to update the DOM
+  window.syncViews = () => {
+    console.log("🔄 syncViews() updating page elements with:", latestViews);
     document.querySelectorAll(".view-count[data-view-id]").forEach((el) => {
       const id = el.getAttribute("data-view-id");
-      el.textContent = (views[id] || 0).toLocaleString("en-GB");
+      el.textContent = (latestViews[id] || 0).toLocaleString("en-GB");
     });
+  };
+
+  // Listen to database changes
+  onValue(ref(db, "article_views"), (snapshot) => {
+    latestViews = snapshot.val() || {};
+    console.log("📡 Received real-time views update from Firebase:", latestViews);
+    if (window.syncViews) window.syncViews();
   });
 </script>
 </body>
