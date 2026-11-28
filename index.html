@@ -1106,26 +1106,91 @@ function openArticleReader(id) {
 
   </script>
 
-    <script>
-<!-- Live Reader Counter & Article Likes (Powered by Firebase) -->
-  // =======================================================
-  // Final Real-time Article View Counter Logic (Fixed!)
-  // =======================================================
+   <!-- Live Reader Counter, Article Likes, & Views (Powered by Firebase) -->
+<script type="module">
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+  import { getDatabase, ref, update, onValue, increment, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+
+  const firebaseConfig = {
+    projectId: "orbis-vox-9312c",
+    databaseURL: "https://orbis-vox-9312c-default-rtdb.europe-west1.firebasedatabase.app"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const counterEl = document.getElementById("reader-counter");
+  const isDeveloper = localStorage.getItem("isDeveloper") === "true";
+
+  // 1. Live Reader Counter
+  if (counterEl) {
+    const totalViewsRef = ref(db, "total_views");
+    if (!isDeveloper) {
+      update(ref(db), { total_views: increment(1) });
+    }
+    onValue(totalViewsRef, (snapshot) => {
+      const count = snapshot.val() || 0;
+      counterEl.textContent = isDeveloper ? `${count.toLocaleString("en-GB")} (Dev)` : count.toLocaleString("en-GB");
+    });
+  }
+
+  // 2. Real-time Article Likes
+  const likesRef = ref(db, "article_likes");
+  let latestLikes = {};
+  const STORAGE_KEY = "orbis_vox_liked_articles";
+
+  function getLikedSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]")); } catch { return new Set(); }
+  }
+  function saveLikedSet(set) { localStorage.setItem(STORAGE_KEY, JSON.stringify([...set])); }
+
+  function paintButtons() {
+    const likedSet = getLikedSet();
+    document.querySelectorAll(".like-btn[data-like-id]").forEach((btn) => {
+      const id = btn.getAttribute("data-like-id");
+      const count = Number(latestLikes[id] || 0);
+      const isLiked = likedSet.has(String(id));
+      btn.classList.toggle("liked", isLiked);
+      btn.setAttribute("aria-pressed", isLiked.toString());
+      btn.querySelector(".like-heart").textContent = isLiked ? "♥" : "♡";
+      btn.querySelector(".like-count").textContent = count.toLocaleString("en-GB");
+    });
+  }
+
+  window.syncLikeButtons = paintButtons;
+  onValue(likesRef, (snapshot) => {
+    latestLikes = snapshot.val() || {};
+    paintButtons();
+  });
+
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".like-btn[data-like-id]");
+    if (!btn) return;
+    const id = String(btn.getAttribute("data-like-id"));
+    const likedSet = getLikedSet();
+    const alreadyLiked = likedSet.has(id);
+    const delta = alreadyLiked ? -1 : 1;
+    alreadyLiked ? likedSet.delete(id) : likedSet.add(id);
+    saveLikedSet(likedSet);
+    paintButtons();
+    const articleLikeRef = ref(db, `article_likes/${id}`);
+    await runTransaction(articleLikeRef, (current) => {
+      const next = (Number(current) || 0) + delta;
+      return next < 0 ? 0 : next;
+    });
+  });
+
+  // 3. Real-time Article Views (Processing Mobile Queue)
   let latestViews = {};
   const pendingViews = window.incrementArticleViewsQueue || [];
 
-  // Expose the increment function (Developer bypass removed for testing!)
   window.incrementArticleViews = (id) => {
-    update(ref(db), {
-      [`article_views/${id}`]: increment(1)
-    })
+    update(ref(db), { [`article_views/${id}`]: increment(1) })
     .catch((error) => console.error("❌ Firebase write FAILED:", error));
   };
 
-  // Run all queued views now that Firebase is active
   pendingViews.forEach((id) => window.incrementArticleViews(id));
 
-  // Sync views across the HTML
   window.syncViews = () => {
     document.querySelectorAll(".view-count[data-view-id]").forEach((el) => {
       const id = el.getAttribute("data-view-id");
@@ -1133,7 +1198,6 @@ function openArticleReader(id) {
     });
   };
 
-  // Listen to database changes in real time
   onValue(ref(db, "article_views"), (snapshot) => {
     latestViews = snapshot.val() || {};
     if (window.syncViews) window.syncViews();
