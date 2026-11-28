@@ -993,7 +993,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-  function buildColumnCard(art) {
+ function buildColumnCard(art) {
   const card = document.createElement("article");
   card.className = "news-column-item";
   card.innerHTML = `
@@ -1020,10 +1020,12 @@ document.addEventListener("DOMContentLoaded", () => {
   card.querySelector(".headline-box").addEventListener("click", () => openArticleReader(art.id));
   card.querySelector(".headline-box").style.cursor = "pointer";
 
+  // Sync both Likes and Views instantly when the card is created!
   if (window.syncLikeButtons) window.syncLikeButtons();
+  if (window.syncViews) window.syncViews();
+  
   return card;
 }
-
 
     function renderHomepage() {
       const lead = ARTICLES.find((a) => a.featured) || ARTICLES[0];
