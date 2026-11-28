@@ -1194,36 +1194,33 @@ document.addEventListener("DOMContentLoaded", () => {
       return next < 0 ? 0 : next;
     });
   });
-    // ==========================================
-  // Debug-Enabled Article View Counter Logic
+     // ==========================================
+  // Corrected Real-time Article View Counter Logic
   // ==========================================
   let latestViews = {};
+  const pendingViews = window.incrementArticleViewsQueue || [];
 
+  // Expose the increment function
   window.incrementArticleViews = (id) => {
     console.log("🔍 incrementArticleViews triggered for ID:", id);
-    
-    // Check developer status
     const isDev = localStorage.getItem("isDeveloper") === "true";
     console.log("🛠 Is Developer status:", isDev);
 
-    if (isDev) {
-      console.warn("⚠️ Write skipped because this laptop is in Developer mode.");
-      return;
+    if (!isDev) {
+      update(ref(db), {
+        [`article_views/${id}`]: increment(1)
+      })
+      .then(() => console.log(`✅ Firebase write successful for article ${id}!`))
+      .catch((error) => console.error("❌ Firebase write FAILED:", error));
+    } else {
+      console.warn("⚠️ Write skipped because this device is in Developer mode.");
     }
-
-    // Attempt writing to Firebase and log the result
-    update(ref(db), {
-      [`article_views/${id}`]: increment(1)
-    })
-    .then(() => {
-      console.log(`✅ Firebase write successful for article ${id}!`);
-    })
-    .catch((error) => {
-      console.error("❌ Firebase write FAILED. Error details:", error);
-    });
   };
 
-  // Expose a sync function to update the DOM
+  // Run all queued views now that Firebase is loaded
+  pendingViews.forEach((id) => window.incrementArticleViews(id));
+
+  // Sync views across the HTML
   window.syncViews = () => {
     console.log("🔄 syncViews() updating page elements with:", latestViews);
     document.querySelectorAll(".view-count[data-view-id]").forEach((el) => {
@@ -1232,7 +1229,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   };
 
-  // Listen to database changes
+  // Listen to database changes in real time
   onValue(ref(db, "article_views"), (snapshot) => {
     latestViews = snapshot.val() || {};
     console.log("📡 Received real-time views update from Firebase:", latestViews);
