@@ -854,7 +854,13 @@
     /* =====================================================================
        ZONE 6: INTERACTIVE NEWSPAPER ENGINE
        ===================================================================== */
-         let previousDept = "home";
+    // Queue views if Firebase is still loading
+window.incrementArticleViewsQueue = [];
+window.incrementArticleViews = (id) => {
+  window.incrementArticleViewsQueue.push(id);
+};
+
+let previousDept = "home";
 
 document.addEventListener("DOMContentLoaded", () => {
   const dateEl = document.getElementById("live-edition-date");
@@ -1066,14 +1072,12 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
-   function openArticleReader(id) {
+function openArticleReader(id) {
   const art = ARTICLES.find((a) => a.id === id);
   if (!art) return;
 
   // 1. Tell Firebase to register a new view
-  if (window.incrementArticleViews) {
-    window.incrementArticleViews(id);
-  }
+  window.incrementArticleViews(id);
 
   document.getElementById("reader-kicker").textContent = art.category;
   document.getElementById("reader-title").textContent = art.title;
@@ -1095,136 +1099,34 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("reader-body").innerHTML = art.body.map((p) => `<p>${p}</p>`).join("");
   showPageView("view-reader");
 
+  // 3. Sync both the likes and the views instantly inside the reader!
   if (window.syncLikeButtons) window.syncLikeButtons();
+  if (window.syncViews) window.syncViews();
 }
 
   </script>
+
+    <script>
 <!-- Live Reader Counter & Article Likes (Powered by Firebase) -->
-<script type="module">
-  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-  import { getDatabase, ref, update, onValue, increment, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
-
-  const firebaseConfig = {
-    projectId: "orbis-vox-9312c",
-    databaseURL: "https://orbis-vox-9312c-default-rtdb.europe-west1.firebasedatabase.app"
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
-
-  const counterEl = document.getElementById("reader-counter");
-  const isDeveloper = localStorage.getItem("isDeveloper") === "true";
-
-  if (counterEl) {
-    const totalViewsRef = ref(db, "total_views");
-
-    if (!isDeveloper) {
-      update(ref(db), {
-        total_views: increment(1)
-      });
-    }
-
-    onValue(totalViewsRef, (snapshot) => {
-      const count = snapshot.val() || 0;
-
-      if (isDeveloper) {
-        counterEl.textContent = `${count.toLocaleString("en-GB")} (Dev)`;
-      } else {
-        counterEl.textContent = count.toLocaleString("en-GB");
-      }
-    });
-  }
-
-  // Real-time Article Likes
-  const likesRef = ref(db, "article_likes");
-  let latestLikes = {};
-  const STORAGE_KEY = "orbis_vox_liked_articles";
-
-  function getLikedSet() {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
-    } catch {
-      return new Set();
-    }
-  }
-
-  function saveLikedSet(set) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
-  }
-
-  function paintButtons() {
-    const likedSet = getLikedSet();
-    document.querySelectorAll(".like-btn[data-like-id]").forEach((btn) => {
-      const id = btn.getAttribute("data-like-id");
-      const count = Number(latestLikes[id] || 0);
-      const isLiked = likedSet.has(String(id));
-
-      btn.classList.toggle("liked", isLiked);
-      btn.setAttribute("aria-pressed", isLiked.toString());
-      btn.querySelector(".like-heart").textContent = isLiked ? "♥" : "♡";
-      btn.querySelector(".like-count").textContent = count.toLocaleString("en-GB");
-    });
-  }
-
-  window.syncLikeButtons = paintButtons;
-
-  onValue(likesRef, (snapshot) => {
-    latestLikes = snapshot.val() || {};
-    paintButtons();
-  });
-
-  document.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".like-btn[data-like-id]");
-    if (!btn) return;
-
-    const id = String(btn.getAttribute("data-like-id"));
-    const likedSet = getLikedSet();
-    const alreadyLiked = likedSet.has(id);
-    const delta = alreadyLiked ? -1 : 1;
-
-    if (alreadyLiked) {
-      likedSet.delete(id);
-    } else {
-      likedSet.add(id);
-    }
-    saveLikedSet(likedSet);
-    paintButtons();
-
-    const articleLikeRef = ref(db, `article_likes/${id}`);
-    await runTransaction(articleLikeRef, (current) => {
-      const next = (Number(current) || 0) + delta;
-      return next < 0 ? 0 : next;
-    });
-  });
-     // ==========================================
-  // Corrected Real-time Article View Counter Logic
-  // ==========================================
+  // =======================================================
+  // Final Real-time Article View Counter Logic (Fixed!)
+  // =======================================================
   let latestViews = {};
   const pendingViews = window.incrementArticleViewsQueue || [];
 
-  // Expose the increment function
+  // Expose the increment function (Developer bypass removed for testing!)
   window.incrementArticleViews = (id) => {
-    console.log("🔍 incrementArticleViews triggered for ID:", id);
-    const isDev = localStorage.getItem("isDeveloper") === "true";
-    console.log("🛠 Is Developer status:", isDev);
-
-    if (!isDev) {
-      update(ref(db), {
-        [`article_views/${id}`]: increment(1)
-      })
-      .then(() => console.log(`✅ Firebase write successful for article ${id}!`))
-      .catch((error) => console.error("❌ Firebase write FAILED:", error));
-    } else {
-      console.warn("⚠️ Write skipped because this device is in Developer mode.");
-    }
+    update(ref(db), {
+      [`article_views/${id}`]: increment(1)
+    })
+    .catch((error) => console.error("❌ Firebase write FAILED:", error));
   };
 
-  // Run all queued views now that Firebase is loaded
+  // Run all queued views now that Firebase is active
   pendingViews.forEach((id) => window.incrementArticleViews(id));
 
   // Sync views across the HTML
   window.syncViews = () => {
-    console.log("🔄 syncViews() updating page elements with:", latestViews);
     document.querySelectorAll(".view-count[data-view-id]").forEach((el) => {
       const id = el.getAttribute("data-view-id");
       el.textContent = (latestViews[id] || 0).toLocaleString("en-GB");
@@ -1234,7 +1136,6 @@ document.addEventListener("DOMContentLoaded", () => {
   // Listen to database changes in real time
   onValue(ref(db, "article_views"), (snapshot) => {
     latestViews = snapshot.val() || {};
-    console.log("📡 Received real-time views update from Firebase:", latestViews);
     if (window.syncViews) window.syncViews();
   });
 </script>
