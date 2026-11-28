@@ -992,32 +992,37 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-   function buildColumnCard(art) {
-      const card = document.createElement("article");
-      card.className = "news-column-item";
-      card.innerHTML = `
-        <div>
-          <span class="category-kicker">${art.category}</span>
-          <div class="headline-box"><h3>${art.title}</h3></div>
-          <p class="article-snippet">${art.intro}</p>
-        </div>
-        <div>
-          <span class="pub-date-line">${art.date}</span>
-          <div class="article-card-actions">
-            <button class="read-more-btn" type="button">Read More →</button>
-            <button class="like-btn" type="button" data-like-id="${art.id}" aria-pressed="false" aria-label="Like ${art.title}">
-              <span class="like-heart">♡</span>
-              <span class="like-count">0</span>
-            </button>
-          </div>
-        </div>`;
-      card.querySelector(".read-more-btn").addEventListener("click", () => openArticleReader(art.id));
-      card.querySelector(".headline-box").addEventListener("click", () => openArticleReader(art.id));
-      card.querySelector(".headline-box").style.cursor = "pointer";
+  function buildColumnCard(art) {
+  const card = document.createElement("article");
+  card.className = "news-column-item";
+  card.innerHTML = `
+    <div>
+      <span class="category-kicker">${art.category}</span>
+      <div class="headline-box"><h3>${art.title}</h3></div>
+      <p class="article-snippet">${art.intro}</p>
+    </div>
+    <div>
+      <span class="pub-date-line">${art.date}</span>
+      <div class="article-card-actions">
+        <button class="read-more-btn" type="button">Read More →</button>
+        <button class="like-btn" type="button" data-like-id="${art.id}" aria-pressed="false" aria-label="Like ${art.title}">
+          <span class="like-heart">♡</span>
+          <span class="like-count">0</span>
+        </button>
+        <!-- Real-time View Counter Badge -->
+        <span style="font-size: 0.74rem; font-weight: 700; color: var(--ink-muted); display: inline-flex; align-items: center; gap: 0.25rem;" aria-label="Views">
+          👁 <span class="view-count" data-view-id="${art.id}">0</span>
+        </span>
+      </div>
+    </div>`;
+  card.querySelector(".read-more-btn").addEventListener("click", () => openArticleReader(art.id));
+  card.querySelector(".headline-box").addEventListener("click", () => openArticleReader(art.id));
+  card.querySelector(".headline-box").style.cursor = "pointer";
 
-      if (window.syncLikeButtons) window.syncLikeButtons();
-      return card;
-    }
+  if (window.syncLikeButtons) window.syncLikeButtons();
+  return card;
+}
+
 
     function renderHomepage() {
       const lead = ARTICLES.find((a) => a.featured) || ARTICLES[0];
@@ -1059,22 +1064,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
    function openArticleReader(id) {
-      const art = ARTICLES.find((a) => a.id === id);
-      if (!art) return;
-      document.getElementById("reader-kicker").textContent = art.category;
-      document.getElementById("reader-title").textContent = art.title;
-      document.getElementById("reader-standfirst").textContent = art.intro;
-      document.getElementById("reader-meta").textContent = `Published ${art.date} • By Blake Richardson`;
-      document.getElementById("reader-like-slot").innerHTML = `
-        <button class="like-btn" type="button" data-like-id="${art.id}" aria-pressed="false" aria-label="Like ${art.title}">
-          <span class="like-heart">♡</span>
-          <span class="like-count">0</span>
-        </button>`;
-      document.getElementById("reader-body").innerHTML = art.body.map((p) => `<p>${p}</p>`).join("");
-      showPageView("view-reader");
+  const art = ARTICLES.find((a) => a.id === id);
+  if (!art) return;
 
-      if (window.syncLikeButtons) window.syncLikeButtons();
-    }
+  // 1. Tell Firebase to register a new view
+  if (window.incrementArticleViews) {
+    window.incrementArticleViews(id);
+  }
+
+  document.getElementById("reader-kicker").textContent = art.category;
+  document.getElementById("reader-title").textContent = art.title;
+  document.getElementById("reader-standfirst").textContent = art.intro;
+  document.getElementById("reader-meta").textContent = `Published ${art.date} • By Blake Richardson`;
+
+  // 2. Render both the Like Button and the View Counter in the reader slot
+  document.getElementById("reader-like-slot").innerHTML = `
+    <div style="display: inline-flex; align-items: center; justify-content: center; gap: 0.9rem; flex-wrap: wrap;">
+      <button class="like-btn" type="button" data-like-id="${art.id}" aria-pressed="false" aria-label="Like ${art.title}">
+        <span class="like-heart">♡</span>
+        <span class="like-count">0</span>
+      </button>
+      <span style="font-size: 0.74rem; font-weight: 700; color: var(--ink-muted); display: inline-flex; align-items: center; gap: 0.25rem;" aria-label="Views">
+        👁 <span class="view-count" data-view-id="${art.id}">0</span>
+      </span>
+    </div>`;
+
+  document.getElementById("reader-body").innerHTML = art.body.map((p) => `<p>${p}</p>`).join("");
+  showPageView("view-reader");
+
+  if (window.syncLikeButtons) window.syncLikeButtons();
+}
+
   </script>
 <!-- Live Reader Counter & Article Likes (Powered by Firebase) -->
 <script type="module">
@@ -1171,6 +1191,27 @@ document.addEventListener("DOMContentLoaded", () => {
     await runTransaction(articleLikeRef, (current) => {
       const next = (Number(current) || 0) + delta;
       return next < 0 ? 0 : next;
+    });
+  });
+    // ==========================================
+  // Real-time Article View Counter Logic
+  // ==========================================
+
+  // Define the function that openArticleReader calls to increment views in Firebase
+  window.incrementArticleViews = (id) => {
+    if (!isDeveloper) {
+      update(ref(db), {
+        [`article_views/${id}`]: increment(1)
+      });
+    }
+  };
+
+  // Real-time View Sync: Update all visible counters whenever view counts change
+  onValue(ref(db, "article_views"), (snapshot) => {
+    const views = snapshot.val() || {};
+    document.querySelectorAll(".view-count[data-view-id]").forEach((el) => {
+      const id = el.getAttribute("data-view-id");
+      el.textContent = (views[id] || 0).toLocaleString("en-GB");
     });
   });
 </script>
